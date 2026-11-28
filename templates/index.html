@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Achiever Tutorial | Board Live Updates</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#f4f7fc;color:#14233d}
+.wrap{max-width:760px;margin:0 auto;padding:14px}.head{background:linear-gradient(135deg,#102b5c,#1d4e9a);color:#fff;border-radius:18px;padding:18px;text-align:center;box-shadow:0 8px 24px #14233d18}
+.brand{font-size:12px;letter-spacing:2px;font-weight:700;color:#d9e8ff}.head h1{font-size:20px;margin:8px 0}.head p{font-size:12px;margin:0;color:#dbe8ff}
+.tabs{display:flex;gap:8px;margin:12px 0}.tab{flex:1;border:0;border-radius:12px;padding:11px 8px;font-weight:700;background:#e2eaf7;color:#1c3765;cursor:pointer}.tab.active{background:#1c4d91;color:#fff}
+.notice{background:#fff;border:1px solid #e4eaf3;border-radius:13px;padding:13px;margin:9px 0;box-shadow:0 3px 12px #102b5c08}.tag{font-size:10px;font-weight:700;color:#1d4e9a;letter-spacing:.7px}.notice h3{font-size:14px;line-height:1.45;margin:6px 0 10px}.notice a{font-size:12px;font-weight:700;color:#174a92;text-decoration:none}.meta{font-size:11px;color:#738096}.footer{text-align:center;font-size:11px;color:#65738a;padding:10px}.loading,.empty{background:#fff;padding:18px;border-radius:12px;text-align:center;color:#65738a;font-size:13px}
+</style>
+</head><body><main class="wrap">
+<header class="head"><div class="brand">ACHIEVER TUTORIAL</div><h1>WEST BENGAL BOARD LIVE UPDATES</h1><p>WBBSE Madhyamik • WBCHSE Higher Secondary</p></header>
+<div class="tabs"><button class="tab active" data-board="ALL">All Updates</button><button class="tab" data-board="WBBSE">WBBSE</button><button class="tab" data-board="WBCHSE">WBCHSE</button></div>
+<div id="status" class="loading">Loading latest board notices…</div><section id="list"></section>
+<div class="footer">Always verify important dates and instructions on the official board website.<br><a href="{{ official.WBBSE }}" target="_blank" rel="noopener">WBBSE Official</a> · <a href="{{ official.WBCHSE }}" target="_blank" rel="noopener">WBCHSE Official</a><br>Achiever Tutorial • Your Success, Our Mission</div>
+</main>
+<script>
+let allNotices=[], selected='ALL';
+const list=document.getElementById('list'), statusBox=document.getElementById('status');
+function render(){list.innerHTML='';const items=allNotices.filter(n=>selected==='ALL'||n.board===selected).slice(0,14);
+if(!items.length){statusBox.style.display='block';statusBox.className='empty';statusBox.textContent='No notice could be automatically read right now. Use the official board links below for current notices.';return;}
+statusBox.style.display='none';items.forEach(n=>{const card=document.createElement('article');card.className='notice';const tag=document.createElement('div');tag.className='tag';tag.textContent=n.board+' • BOARD NOTICE';const h=document.createElement('h3');h.textContent=n.title;const meta=document.createElement('div');meta.className='meta';meta.textContent=n.date||'Official notice';const a=document.createElement('a');a.href=n.url;a.target='_blank';a.rel='noopener';a.textContent='OPEN OFFICIAL NOTICE ↗';card.append(tag,h,meta,a);list.appendChild(card);});}
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{selected=b.dataset.board;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===b));render();}));
+async function load(){try{const r=await fetch('/api/notices');if(!r.ok)throw new Error('load failed');const data=await r.json();allNotices=data.notices||[];render();}catch(e){statusBox.className='empty';statusBox.textContent='Live notice fetch is temporarily unavailable. Please use the official board links below.';}}
+load();setInterval(load,30*60*1000);
+</script></body></html>
