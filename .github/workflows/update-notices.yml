@@ -1,0 +1,117 @@
+
+name: Update Board Notices
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  update-notices:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install packages
+        run: pip install requests beautifulsoup4
+
+      - name: Fetch board notices
+        run: |
+          python - <<'PY'
+          import json
+          import re
+          from datetime import datetime, timezone
+          from urllib.parse import urljoin
+          import requests
+          from bs4 import BeautifulSoup
+
+          sources = {
+              "WBBSE": "https://wbbse.wb.gov.in/Web/Home",
+              "WBCHSE": "https://wbchse.wb.gov.in/home/"
+          }
+
+          keywords = [
+              "notice", "notification", "circular", "routine",
+              "exam", "examination", "result", "registration",
+              "semester", "madhyamik", "higher secondary",
+              "admit", "syllabus", "academic", "holiday",
+              "scholarship", "question", "2026", "2027"
+          ]
+
+          data = []
+          status = {}
+
+          for board, page_url in sources.items():
+              try:
+                  response = requests.get(
+                      page_url,
+                      headers={"User-Agent": "Mozilla/5.0"},
+                      timeout=(10, 25)
+                  )
+                  response.raise_for_status()
+                  soup = BeautifulSoup(response.text, "html.parser")
+                  found = set()
+
+                  for a in soup.select("a[href]"):
+                      title = " ".join(a.get_text(" ", strip=True).split())
+                      href = a.get("href", "").strip()
+                      combined = (title + " " + href).lower()
+
+                      if not title or len(title) < 5 or not href:
+                          continue
+
+                      if not any(word in combined for word in keywords):
+                          continue
+
+                      link = urljoin(page_url, href)
+
+                      if not link.startswith("https://") or link in found:
+                          continue
+
+                      found.add(link)
+                      data.append({
+                          "board": board,
+                          "title": title[:250],
+                          "url": link,
+                          "date": "See official notice"
+                      })
+
+                      if len(found) >= 20:
+                          break
+
+                  status[board] = "success"
+
+              except Exception as error:
+                  print(f"{board} error: {error}")
+                  status[board] = "unavailable"
+
+          result = {
+              "updated": datetime.now(timezone.utc).isoformat(),
+              "notices": data,
+              "source_status": status
+          }
+
+          with open("notices.json", "w", encoding="utf-8") as file:
+              json.dump(result, file, ensure_ascii=False, indent=2)
+
+          print("Notices collected:", len(data))
+          print("Source status:", status)
+          PY
+
+      - name: Save updated notices
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add notices.json
+          git diff --cached --quiet || git commit -m "Update board notices"
+          git push
