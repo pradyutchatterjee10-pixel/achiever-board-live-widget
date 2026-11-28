@@ -21,10 +21,8 @@ OFFICIAL = {
 }
 
 HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
-    )
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                  "AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
 }
 
 KEYWORDS = [
@@ -40,13 +38,11 @@ KEYWORDS = [
 EXCLUDE = [
     "home", "about us", "contact us", "login",
     "read more", "view all", "privacy policy",
-    "terms and conditions", "facebook", "twitter"
+    "terms and conditions"
 ]
 
 DATE_PATTERN = re.compile(
-    r"\b\d{1,2}[-/ ](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[-/ ,]*\d{2,4}\b"
-    r"|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b",
-    re.IGNORECASE
+    r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b"
 )
 
 
@@ -57,10 +53,11 @@ def extract_date(text):
 
 def fetch_board(board, url, limit=10):
     try:
+        # Short timeout prevents Gunicorn worker timeout.
         response = requests.get(
             url,
             headers=HEADERS,
-            timeout=25
+            timeout=(3, 5)
         )
         response.raise_for_status()
 
@@ -72,13 +69,12 @@ def fetch_board(board, url, limit=10):
             title = " ".join(a.get_text(" ", strip=True).split())
             href = a.get("href", "").strip()
 
-            if not href or href.startswith("#"):
+            if not title or len(title) < 8 or not href:
                 continue
 
-            if href.lower().startswith(("javascript:", "mailto:", "tel:")):
-                continue
-
-            if not title or len(title) < 8:
+            if href.startswith("#") or href.lower().startswith(
+                ("javascript:", "mailto:", "tel:")
+            ):
                 continue
 
             title_low = title.lower()
@@ -86,24 +82,21 @@ def fetch_board(board, url, limit=10):
             if any(word in title_low for word in EXCLUDE):
                 continue
 
-            parent = a.parent
             parent_text = ""
-
-            if parent:
+            if a.parent:
                 parent_text = " ".join(
-                    parent.get_text(" ", strip=True).split()
+                    a.parent.get_text(" ", strip=True).split()
                 )
 
-            combined_text = (title + " " + parent_text).lower()
-
-            href_lower = href.lower()
+            combined = (title + " " + parent_text).lower()
+            href_low = href.lower()
 
             relevant = (
-                any(word in combined_text for word in KEYWORDS)
-                or "notice" in href_lower
-                or "notification" in href_lower
-                or "circular" in href_lower
-                or "readwritedata" in href_lower
+                any(word in combined for word in KEYWORDS)
+                or "notice" in href_low
+                or "notification" in href_low
+                or "circular" in href_low
+                or "readwritedata" in href_low
             )
 
             if not relevant:
@@ -111,10 +104,10 @@ def fetch_board(board, url, limit=10):
 
             full_url = urljoin(url, href)
 
-            if full_url in seen:
+            if not full_url.startswith("https://"):
                 continue
 
-            if not full_url.startswith("https://"):
+            if full_url in seen:
                 continue
 
             seen.add(full_url)
@@ -129,47 +122,62 @@ def fetch_board(board, url, limit=10):
             if len(items) >= limit:
                 break
 
-        return items
+        return items, "success"
 
-    except requests.RequestException as error:
-        print(f"{board} request error: {error}")
-        return []
+    except requests.exceptions.Timeout as error:
+        print(f"{board} connection timed out: {error}")
+        return [], "timeout"
+
+    except requests.exceptions.RequestException as error:
+        print(f"{board} request failed: {error}")
+        return [], "unavailable"
 
     except Exception as error:
-        print(f"{board} parsing error: {error}")
-        return []
+        print(f"{board} parsing failed: {error}")
+        return [], "error"
 
 
 @lru_cache(maxsize=1)
 def get_notice_data_cached(cache_key):
     data = []
+    source_status = {}
 
     for board, source in SOURCES.items():
-        notices = fetch_board(board, source)
+        notices, status = fetch_board(board, source)
         data.extend(notices)
+        source_status[board] = status
 
     return {
         "updated": datetime.now(timezone.utc).isoformat(),
-        "notices": data
+        "notices": data,
+        "source_status": source_status
     }
 
 
 @app.get("/")
 def index():
-    return render_template(
-        "index.html",
-        official=OFFICIAL
-    )
+    return render_template("index.html", official=OFFICIAL)
 
 
 @app.get("/api/notices")
 def api_notices():
-    slot = int(
-        datetime.now(timezone.utc).timestamp() // 1800
-    )
+    slot = int(datetime.now(timezone.utc).timestamp() // 1800)
 
-    payload = get_notice_data_cached(slot)
-    return jsonify(payload)
+    try:
+        payload = get_notice_data_cached(slot)
+        return jsonify(payload), 200
+
+    except Exception as error:
+        app.logger.exception("Notice API error: %s", error)
+
+        return jsonify({
+            "updated": datetime.now(timezone.utc).isoformat(),
+            "notices": [],
+            "source_status": {
+                "WBBSE": "unavailable",
+                "WBCHSE": "unavailable"
+            }
+        }), 200
 
 
 @app.get("/health")
